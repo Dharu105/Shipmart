@@ -30,7 +30,7 @@ export function SmartDispatchAutopilot({shipments,toast,onAssign}:{shipments:Shi
   if(!selected){
     return (
       <div className="space-y-6 anim-in">
-        <PageHead title="Smart Dispatch Autopilot" subtitle="AI-assisted driver matching and route assignment"/>
+        <PageHead title="Smart Dispatch Autopilot" sub="AI-assisted driver matching and route assignment"/>
         <Card className="p-10 text-center">
           <div className="w-12 h-12 rounded-2xl bg-[#F4E7E9] text-[#641E2B] flex items-center justify-center mx-auto mb-3"><Sparkles size={22}/></div>
           <h3 className="font-display text-[16px] font-bold text-[#302421]">No shipments awaiting dispatch</h3>

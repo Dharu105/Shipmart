@@ -13,7 +13,7 @@ export function TrustProof({shipments,toast,initialTracking}:{shipments:Shipment
   if(!sel){
     return (
       <div className="space-y-6 anim-in">
-        <PageHead title="TrustProof Passport" subtitle="Tamper-evident digital chain of custody & proof of delivery"/>
+        <PageHead title="TrustProof Passport" sub="Tamper-evident digital chain of custody & proof of delivery"/>
         <Card className="p-10 text-center">
           <div className="w-12 h-12 rounded-2xl bg-[#F4E7E9] text-[#641E2B] flex items-center justify-center mx-auto mb-3"><ShieldCheck size={22}/></div>
           <h3 className="font-display text-[16px] font-bold text-[#302421]">No shipments yet</h3>
