@@ -22,11 +22,23 @@ function ScoreRing({score,size=64,color,label}:{score:number;size?:number;color?
 /* ============================ SMART DISPATCH AUTOPILOT ============================ */
 export function SmartDispatchAutopilot({shipments,toast,onAssign}:{shipments:Shipment[];toast:(m:string)=>void;onAssign:(tracking:string,driver:string)=>void}){
   const unassigned = shipments.filter(s=>s.status==="Pending"||s.status==="Processing"||s.driver.includes("Unassigned"));
-  const [selectedId,setSelectedId]=useState<string>(unassigned[0]?.id ?? shipments[0].id);
+  const [selectedId,setSelectedId]=useState<string>(unassigned[0]?.id ?? shipments[0]?.id ?? "");
   const [assignments,setAssignments]=useState<Record<string,{driver:string;score:number}>>({});
   const [chosen,setChosen]=useState<Record<string,string>>({});
   const selected = shipments.find(s=>s.id===selectedId) ?? unassigned[0] ?? shipments[0];
-  const recs: DriverRec[] = useMemo(()=>recommendDrivers(selected,3),[selected]);
+  const recs: DriverRec[] = useMemo(()=> selected ? recommendDrivers(selected,3) : [],[selected]);
+  if(!selected){
+    return (
+      <div className="space-y-6 anim-in">
+        <PageHead title="Smart Dispatch Autopilot" subtitle="AI-assisted driver matching and route assignment"/>
+        <Card className="p-10 text-center">
+          <div className="w-12 h-12 rounded-2xl bg-[#F4E7E9] text-[#641E2B] flex items-center justify-center mx-auto mb-3"><Sparkles size={22}/></div>
+          <h3 className="font-display text-[16px] font-bold text-[#302421]">No shipments awaiting dispatch</h3>
+          <p className="text-[13px] text-[#81736D] mt-1 max-w-md mx-auto">Book or import a shipment to get smart driver recommendations.</p>
+        </Card>
+      </div>
+    );
+  }
   const available = fleet.filter(d=>d.status==="Available");
   const pendingCount = unassigned.filter(s=>!assignments[s.tracking]).length;
   const avgScore = Math.round(recs.reduce((a,r)=>a+r.total,0)/Math.max(1,recs.length));

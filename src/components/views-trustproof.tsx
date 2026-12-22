@@ -8,8 +8,20 @@ import { trustTrail } from "@/lib/intel";
 export function TrustProof({shipments,toast,initialTracking}:{shipments:Shipment[];toast:(m:string)=>void;initialTracking?:string}){
   const [query,setQuery]=useState("");
   const first = shipments.find(s=>s.tracking===initialTracking) ?? shipments.find(s=>s.status==="Delivered") ?? shipments[0];
-  const [selId,setSelId]=useState(first.id);
+  const [selId,setSelId]=useState<string>(first?.id ?? "");
   const sel = shipments.find(s=>s.id===selId) ?? first;
+  if(!sel){
+    return (
+      <div className="space-y-6 anim-in">
+        <PageHead title="TrustProof Passport" subtitle="Tamper-evident digital chain of custody & proof of delivery"/>
+        <Card className="p-10 text-center">
+          <div className="w-12 h-12 rounded-2xl bg-[#F4E7E9] text-[#641E2B] flex items-center justify-center mx-auto mb-3"><ShieldCheck size={22}/></div>
+          <h3 className="font-display text-[16px] font-bold text-[#302421]">No shipments yet</h3>
+          <p className="text-[13px] text-[#81736D] mt-1 max-w-md mx-auto">Book or import a shipment to view its TrustProof digital passport and chain of custody.</p>
+        </Card>
+      </div>
+    );
+  }
   const trail = trustTrail(sel);
   const list = shipments.filter(s=>!query||s.tracking.toLowerCase().includes(query.toLowerCase())||s.receiver.toLowerCase().includes(query.toLowerCase()));
 
