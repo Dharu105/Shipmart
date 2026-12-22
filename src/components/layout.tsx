@@ -96,7 +96,7 @@ function ProfileMenu({
 
 export const NAV: {id:View;label:string;icon:any;badge?:string}[] = [
   {id:"overview",label:"Overview",icon:LayoutDashboard},
-  {id:"shipments",label:"Shipments",icon:Package,badge:"16"},
+  {id:"shipments",label:"Shipments",icon:Package},
   {id:"book",label:"Book Shipment",icon:PlusCircle},
   {id:"bulk",label:"Bulk Upload",icon:Upload},
   {id:"dispatch",label:"Dispatch Management",icon:Truck},
@@ -108,7 +108,7 @@ export const NAV: {id:View;label:string;icon:any;badge?:string}[] = [
   {id:"hubs",label:"Hub Operations",icon:Building2},
   {id:"intelligence",label:"Delivery Intelligence",icon:Brain},
   {id:"readiness",label:"Delivery Intelligence Engine",icon:Gauge,badge:"AI"},
-  {id:"exceptions",label:"Exceptions & Returns",icon:AlertTriangle,badge:"10"},
+  {id:"exceptions",label:"Exceptions & Returns",icon:AlertTriangle},
   {id:"reports",label:"Reports & Analytics",icon:BarChart3},
   {id:"settings",label:"Settings",icon:Settings},
 ];
@@ -176,9 +176,9 @@ export function Sidebar({view,setView,open,setOpen}:{view:View;setView:(v:View)=
               <Zap size={14} className="text-[#E6B89C]"/> Fleet Status
             </div>
             <div className="mt-2.5 space-y-1.5 text-[11px] text-[#F8F3E9]/80">
-              <div className="flex justify-between"><span>Active vehicles</span><span className="font-bold text-[#FFFDF8]">142 / 168</span></div>
-              <div className="h-1.5 bg-[#360C15]/70 rounded-full overflow-hidden"><div className="h-full w-[84%] bg-[#B8757D] rounded-full"/></div>
-              <div className="flex justify-between"><span>On-time today</span><span className="font-bold text-[#9CD6B5]">96.4%</span></div>
+              <div className="flex justify-between"><span>Active vehicles</span><span className="font-bold text-[#FFFDF8]">0 / 0</span></div>
+              <div className="h-1.5 bg-[#360C15]/70 rounded-full overflow-hidden"><div className="h-full w-0 bg-[#B8757D] rounded-full"/></div>
+              <div className="flex justify-between"><span>On-time today</span><span className="font-bold text-[#9CD6B5]">—</span></div>
             </div>
           </div>
           <div ref={profileRef} className="relative mt-4">
@@ -225,7 +225,7 @@ export function Topbar({view,setView,setOpen,search,setSearch,onSearchSubmit}:{v
       <button className="lg:hidden p-2 rounded-xl hover:bg-[#F3ECE0] text-[#49131F]" onClick={()=>setOpen(true)}><Menu size={20}/></button>
       <div className="hidden sm:block">
         <div className="font-display text-[17px] font-bold text-[#302421] leading-none">{titles[view]}</div>
-        <div className="text-[11px] text-[#81736D] font-medium mt-1">Tuesday, May 12 · All systems operational</div>
+        <div className="text-[11px] text-[#81736D] font-medium mt-1">{new Date().toLocaleDateString("en-US", { weekday: "long", month: "long", day: "numeric" })} · All systems operational</div>
       </div>
       <div className="flex-1 max-w-md mx-auto relative">
         <Search size={16} className="absolute left-3.5 top-1/2 -translate-y-1/2 text-[#81736D]"/>
@@ -251,7 +251,9 @@ export function Topbar({view,setView,setOpen,search,setSearch,onSearchSubmit}:{v
               <button onClick={()=>setNotifs(notifs.map(n=>({...n,read:true})))} className="text-[11px] font-bold text-[#641E2B] hover:text-[#49131F]">Mark all read</button>
             </div>
             <div className="max-h-[320px] overflow-y-auto">
-              {notifs.map(n=>(
+              {notifs.length === 0 ? (
+                <div className="px-4 py-8 text-center text-[12px] text-[#81736D]">No notifications yet.</div>
+              ) : notifs.map(n=>(
                 <div key={n.id} className={`px-4 py-3 border-b border-[#E8DED0]/60 flex gap-3 ${!n.read?"bg-[#F6ECEE]/60":""}`}>
                   <div className={`w-8 h-8 rounded-full flex items-center justify-center shrink-0 ${
                     n.type==="success"?"bg-[#E7F3EC] text-[#256B45]"
