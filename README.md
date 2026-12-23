@@ -26,8 +26,9 @@ Without `SMTP_HOST`, a development server prints sign-in codes and other emails 
 
 Settings → Integrations in the app shows which optional services are configured.
 
-**Region.** Set the Vercel function region close to your database (Project → Settings →
-Functions), for example Mumbai for a database in India. A distant database makes every page slow.
+**Region.** `vercel.json` runs the server in Dublin (`dub1`), next to this project's Supabase
+database in Ireland. If you move the database, change `regions` to match (for example `bom1` for
+Mumbai). A distant database makes every page slow.
 
 **Public tracking links.** Emailed links open `/track/<id>` without signing in, so the production
 site must be publicly reachable (not behind Vercel Deployment Protection).
