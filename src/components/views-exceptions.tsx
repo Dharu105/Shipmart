@@ -1,107 +1,92 @@
 "use client";
-import { useMemo, useState } from "react";
-import { AlertTriangle, PackageX, Clock, MapPinOff, UserX, PackageMinus, RotateCcw, Search, CheckCircle2, Download, Calendar, MapPin, FlaskConical, Phone, ShieldCheck, FileWarning } from "lucide-react";
-import { Card, PageHead, btnPrimary, btnGhost, inputCls } from "./ui";
-import { exceptionRecords, type ExceptionRecord, type ExceptionCategory } from "@/lib/intel";
+import { useState } from "react";
+import { AlertTriangle, Download, CheckCircle2, Search as SearchIcon, Undo2 } from "lucide-react";
+import { api, useApi } from "@/lib/api-client";
+import { EXCEPTION_STATUSES, formatDateTime, timeAgo, todayIST, toCsv } from "@/lib/data";
+import type { ExceptionRow } from "@/lib/types";
+import { useApp } from "./app-context";
+import { ExceptionForm, ShipmentDrawer } from "./shipment-drawer";
+import { Badge, btnGhost, btnPrimary, Card, downloadFile, Empty, ErrorNote, inputCls, Modal, PageHead, Spinner } from "./ui";
 
-const CATEGORIES: {key:ExceptionCategory|"All";label:string;icon:any;color:string}[] = [
-  { key:"All", label:"All Cases", icon:FileWarning, color:"#641E2B" },
-  { key:"Failed Delivery", label:"Failed Deliveries", icon:PackageX, color:"#A4232E" },
-  { key:"Delayed Shipment", label:"Delayed Shipments", icon:Clock, color:"#A46214" },
-  { key:"Incorrect Address", label:"Incorrect Addresses", icon:MapPinOff, color:"#7B2838" },
-  { key:"Recipient Unavailable", label:"Recipient Unavailable", icon:UserX, color:"#8C4A58" },
-  { key:"Damaged Shipment", label:"Damaged Shipments", icon:PackageMinus, color:"#9C4A28" },
-  { key:"Return to Origin", label:"Return to Origin", icon:RotateCcw, color:"#49131F" },
-];
+const SEVERITY: Record<string, string> = { Critical: "bg-[#A4232E] text-white", High: "bg-[#FBE8EA] text-[#A4232E]", Medium: "bg-[#FBF0DD] text-[#9E5E16]", Low: "bg-[#F3ECE0] text-[#81736D]" };
 
-const sevColor=(s:string)=> s==="High"?"#A4232E":s==="Medium"?"#A46214":"#256B45";
+export function ExceptionsView() {
+  const { toast } = useApp();
+  const { data, error, reload } = useApi<ExceptionRow[]>("/api/exceptions", { refreshMs: 45_000 });
+  const [filter, setFilter] = useState("Active");
+  const [reporting, setReporting] = useState(false);
+  const [resolving, setResolving] = useState<string | null>(null);
+  const [resolution, setResolution] = useState("");
+  const [busy, setBusy] = useState(false);
+  const [selected, setSelected] = useState<string | null>(null);
+  const [now] = useState(() => Date.now());
 
-export function ExceptionsView({toast}:{toast:(m:string)=>void}){
-  const [items,setItems]=useState<ExceptionRecord[]>(exceptionRecords);
-  const [cat,setCat]=useState<ExceptionCategory|"All">("All");
-  const [status,setStatus]=useState("All");
-  const [q,setQ]=useState("");
+  const items = data ?? [];
+  const overdue = (x: ExceptionRow) => x.status !== "Resolved" && new Date(x.dueAt).getTime() < now;
+  const rows = items.filter((x) => filter === "All" || (filter === "Active" ? x.status !== "Resolved" : filter === "Overdue" ? overdue(x) : x.status === filter));
 
-  const counts = useMemo(()=>{
-    const c:Record<string,number>={};
-    CATEGORIES.forEach(k=>{ c[k.key]= k.key==="All"? items.length : items.filter(i=>i.category===k.key).length; });
-    return c;
-  },[items]);
-
-  const filtered = items.filter(i=>(cat==="All"||i.category===cat)&&(status==="All"||i.status===status)&&(!q||i.tracking.toLowerCase().includes(q.toLowerCase())||i.customer.toLowerCase().includes(q.toLowerCase())||i.destination.toLowerCase().includes(q.toLowerCase())));
-
-  const resolve=(id:number,resolution:string)=>{ setItems(items.map(i=>i.id===id?{...i,status:"Resolved",sla:"Met"}:i)); toast(resolution); };
-  const open = items.filter(i=>i.status!=="Resolved").length;
-  const high = items.filter(i=>i.severity==="High"&&i.status!=="Resolved").length;
-
-  const exportCsv=()=>{
-    const header="Tracking,Category,Severity,Customer,Destination,Status,Raised,Resolution\n";
-    const body=filtered.map(i=>[i.tracking,i.category,i.severity,i.customer,i.destination,i.status,i.raisedAt,i.resolution].join(",")).join("\n");
-    const blob=new Blob([header+body],{type:"text/csv"}); const url=URL.createObjectURL(blob);
-    const a=document.createElement("a"); a.href=url; a.download="exceptions.csv"; a.click(); URL.revokeObjectURL(url);
-    toast("Exception register exported ("+filtered.length+" cases)");
+  const run = async (work: () => Promise<unknown>, message: string) => {
+    setBusy(true);
+    try {
+      await work();
+      toast(message);
+      setReporting(false); setResolving(null); setResolution("");
+      reload();
+    } catch (e) {
+      toast((e as Error).message, "error");
+    }
+    setBusy(false);
   };
+  const update = (id: string, status: string, note?: string) => run(() => api(`/api/exceptions/${id}`, { method: "PATCH", body: { status, resolution: note } }), `Marked ${status.toLowerCase()}`);
+  const exportCsv = () => downloadFile(`exceptions-${todayIST()}.csv`, "\ufeff" + toCsv([
+    ["Tracking ID", "Category", "Severity", "Status", "Description", "Raised by", "Raised at", "Due", "Resolved at", "Resolution", "From", "To"],
+    ...rows.map((x) => [x.trackingId, x.category, x.severity, x.status, x.description, x.raisedByName, formatDateTime(x.createdAt), formatDateTime(x.dueAt), x.resolvedAt ? formatDateTime(x.resolvedAt) : "", x.resolution, x.senderCity, x.receiverCity]),
+  ]), "text/csv;charset=utf-8");
 
   return (
     <div className="anim-in">
-      <PageHead title="Exceptions & Returns" sub="Failed deliveries, delays, address issues, unavailable recipients, damage & RTO" actions={<>
-        <span className="inline-flex items-center gap-1.5 text-[11px] font-bold bg-[#FBF0DD] text-[#9E5E16] border border-[#9E5E16]/20 px-3 py-2 rounded-xl"><FlaskConical size={13}/> SAMPLE CASES</span>
-        <button className={btnGhost} onClick={exportCsv}><Download size={15}/> Export</button>
-        <button className={btnPrimary} onClick={()=>toast("Exception raised — dispatch team notified")}><AlertTriangle size={15}/> Report Exception</button>
-      </>}/>
-
+      <PageHead title="Exceptions & Returns" sub={data ? `${items.filter((i) => i.status !== "Resolved").length} open · resolution targets: Critical 4h, High 12h, Medium 24h, Low 72h` : "Problems that need a person"}
+        actions={<><button className={btnGhost} onClick={exportCsv} disabled={!rows.length}><Download size={15} /> Export CSV</button><button className={btnPrimary} onClick={() => setReporting(true)}><AlertTriangle size={15} /> Report Exception</button></>} />
       <div className="grid grid-cols-2 lg:grid-cols-4 gap-3.5 mb-5">
-        {[{l:"Open Cases",v:open,c:"#A4232E"},{l:"High Severity",v:high,c:"#9C4A28"},{l:"Resolved (7d)",v:items.filter(i=>i.status==="Resolved").length+14,c:"#256B45"},{l:"Return Rate",v:"1.9%",c:"#641E2B"}].map(k=>(
-          <Card key={k.l} className="p-4"><div className="text-[11px] font-bold text-[#81736D] uppercase tracking-wider">{k.l}</div><div className="font-display text-[24px] font-bold mt-1" style={{color:k.c}}>{k.v}</div></Card>
+        {[{ l: "Open", v: items.filter((i) => i.status === "Open").length, c: "#A46214" }, { l: "Investigating", v: items.filter((i) => i.status === "Investigating").length, c: "#641E2B" }, { l: "Overdue", v: items.filter(overdue).length, c: "#A4232E" }, { l: "Resolved", v: items.filter((i) => i.status === "Resolved").length, c: "#256B45" }].map((c) => (
+          <Card key={c.l} className="p-4"><div className="text-[11px] font-bold text-[#81736D] uppercase tracking-wider">{c.l}</div><div className="font-display text-[24px] font-bold mt-1" style={{ color: c.c }}>{data ? c.v : "…"}</div></Card>
         ))}
       </div>
-
-      <div className="grid grid-cols-2 sm:grid-cols-4 xl:grid-cols-7 gap-2.5 mb-5">
-        {CATEGORIES.map(k=>{const I=k.icon; return (
-          <button key={k.key} onClick={()=>setCat(k.key)} className={`text-left p-3 rounded-2xl border transition-all cursor-pointer ${cat===k.key?"border-[#641E2B] bg-[#F6ECEE]/75 shadow-sm":"border-[#E8DED0] bg-[#FFFDF8] hover:border-[#B8757D]/60"}`}>
-            <div className="flex items-center justify-between"><I size={16} style={{color:k.color}}/><span className="font-display text-[16px] font-bold" style={{color:k.color}}>{counts[k.key]}</span></div>
-            <div className="text-[10px] font-bold text-[#302421] mt-1.5 leading-tight">{k.label}</div>
-          </button>
-        );})}
+      <div className="flex gap-1.5 flex-wrap mb-4">
+        {["Active", "Overdue", ...EXCEPTION_STATUSES, "All"].map((f) => <button key={f} onClick={() => setFilter(f)} className={`px-3 py-1.5 rounded-full text-[11px] font-bold cursor-pointer ${filter === f ? "bg-[#49131F] text-[#F8F3E9]" : "bg-[#F3ECE0] text-[#81736D] hover:text-[#302421]"}`}>{f}</button>)}
       </div>
-
-      <Card className="p-3.5 mb-4 flex flex-wrap gap-2 items-center">
-        <div className="relative flex-1 min-w-[200px] max-w-sm"><Search size={15} className="absolute left-3.5 top-1/2 -translate-y-1/2 text-[#81736D]"/><input value={q} onChange={e=>setQ(e.target.value)} placeholder="Search tracking, customer, destination…" className={inputCls+" pl-10"}/></div>
-        <div className="flex gap-1.5">{["All","Open","In Review","Resolved"].map(s=><button key={s} onClick={()=>setStatus(s)} className={`px-3 py-1.5 rounded-full text-[11px] font-bold transition-all cursor-pointer ${status===s?"bg-[#49131F] text-[#F8F3E9] shadow-sm":"bg-[#F3ECE0] text-[#81736D] hover:text-[#302421]"}`}>{s}</button>)}</div>
-        <span className="ml-auto text-[11px] font-bold text-[#81736D]">{filtered.length} cases</span>
-      </Card>
-
-      <div className="space-y-3">
-        {filtered.map(x=>(
-          <Card key={x.id} className="p-4 flex flex-wrap items-center gap-3 hover:border-[#B8757D]/60 transition-all">
-            <div className="w-10 h-10 rounded-xl flex items-center justify-center shrink-0" style={{background:sevColor(x.severity)+"18",color:sevColor(x.severity)}}><AlertTriangle size={18}/></div>
-            <div className="flex-1 min-w-[230px]">
-              <div className="flex items-center gap-2 flex-wrap">
-                <span className="font-bold text-[13px] text-[#302421]">{x.category}</span>
-                <span className="text-[9px] font-bold px-2 py-0.5 rounded-full" style={{background:sevColor(x.severity)+"18",color:sevColor(x.severity)}}>{x.severity.toUpperCase()}</span>
-                <span className={`text-[9px] font-bold px-2 py-0.5 rounded-full ${x.status==="Resolved"?"bg-[#E7F3EC] text-[#256B45]":x.status==="In Review"?"bg-[#FBF0DD] text-[#9E5E16]":"bg-[#FBE8EA] text-[#A4232E]"}`}>{x.status.toUpperCase()}</span>
-                <span className={`text-[9px] font-bold ${x.sla==="Met"?"text-[#81736D]":"text-[#A4232E]"}`}>{x.sla}</span>
+      <ErrorNote className="mb-4" message={error} onRetry={reload} />
+      {!data ? !error && <Spinner /> : !rows.length ? (
+        <Card><Empty icon={items.length ? SearchIcon : CheckCircle2} title={items.length ? "Nothing in this group" : "No exceptions"} text={items.length ? undefined : "Failed deliveries and courier problems are listed here automatically."} /></Card>
+      ) : (
+        <div className="space-y-3">
+          {rows.map((x) => (
+            <Card key={x.id} className={`p-5 hover:border-[#B8757D]/60 transition ${overdue(x) ? "!border-[#A4232E]/40" : ""}`}>
+              <div className="flex flex-wrap items-start gap-4">
+                <div className="flex-1 min-w-[240px]">
+                  <div className="flex flex-wrap items-center gap-2"><span className={`text-[10px] font-bold uppercase rounded-full px-2 py-0.5 ${SEVERITY[x.severity]}`}>{x.severity}</span><span className="font-bold text-[14px]">{x.category}</span><button className="mono text-[12px] font-bold text-[#641E2B] cursor-pointer" onClick={() => setSelected(x.shipmentId)}>{x.trackingId}</button><Badge status={x.shipmentStatus} /></div>
+                  <p className="text-[13px] mt-1.5">{x.description}</p>
+                  <div className="text-[11px] text-[#81736D] mt-1">{x.senderCity} → {x.receiverCity} · raised {timeAgo(x.createdAt)}{x.raisedByName ? ` by ${x.raisedByName}` : ""} · {x.resolvedAt ? `resolved ${formatDateTime(x.resolvedAt)}` : <span className={overdue(x) ? "text-[#A4232E] font-bold" : ""}>due {formatDateTime(x.dueAt)}</span>}</div>
+                  {x.resolution && <div className="text-[12px] text-[#256B45] font-semibold mt-1.5">Resolution: {x.resolution}</div>}
+                </div>
+                <div className="flex gap-2 flex-wrap">
+                  {x.status === "Open" && <button className={btnGhost} disabled={busy} onClick={() => update(x.id, "Investigating")}>Investigate</button>}
+                  {x.status !== "Resolved" ? <button className={btnPrimary} onClick={() => { setResolving(x.id); setResolution(""); }}><CheckCircle2 size={14} /> Resolve</button>
+                    : <button className={btnGhost} disabled={busy} onClick={() => update(x.id, "Open")}><Undo2 size={14} /> Reopen</button>}
+                </div>
               </div>
-              <div className="text-[11px] text-[#81736D] mt-1">{x.desc}</div>
-              <div className="text-[10px] text-[#81736D] font-semibold mt-1 flex flex-wrap items-center gap-3">
-                <span className="mono text-[#641E2B] font-bold">{x.tracking}</span>
-                <span className="flex items-center gap-1"><MapPin size={10}/>{x.destination}</span>
-                <span>{x.customer}</span>
-                <span className="flex items-center gap-1"><Calendar size={10}/>{x.raisedAt}</span>
-              </div>
-              <div className="text-[10px] text-[#81736D] mt-1"><b className="text-[#302421]">Playbook:</b> {x.resolution}</div>
-            </div>
-            {x.status!=="Resolved" ? (
-              <div className="flex gap-2 flex-wrap">
-                <button className={btnGhost+" !py-2 !text-[11px]"} onClick={()=>toast("Contacting "+x.customer+" (simulated call)")}><Phone size={12}/> Contact</button>
-                <button className={btnGhost+" !py-2 !text-[11px]"} onClick={()=>{setItems(items.map(i=>i.id===x.id?{...i,status:"In Review"}:i));toast(x.tracking+" moved to In Review");}}><ShieldCheck size={12}/> Review</button>
-                <button className="px-3 py-2 rounded-xl bg-[#256B45] hover:bg-[#1E5637] text-[#FFFDF8] text-[11px] font-semibold cursor-pointer" onClick={()=>resolve(x.id,`${x.tracking} resolved · ${x.resolution}`)}>Resolve</button>
-              </div>
-            ) : <span className="inline-flex items-center gap-1.5 text-[#256B45] font-bold text-[11px]"><CheckCircle2 size={14}/> Resolved</span>}
-          </Card>
-        ))}
-        {filtered.length===0 && <Card className="p-10 text-center"><p className="text-[13px] text-[#81736D] font-medium">No exception cases match your filters.</p><button className="mt-3 text-[12px] font-bold text-[#641E2B] underline cursor-pointer" onClick={()=>{setCat("All");setStatus("All");setQ("");}}>Clear filters</button></Card>}
-      </div>
+              {resolving === x.id && (
+                <form className="mt-3 flex gap-2 flex-wrap" onSubmit={(e) => { e.preventDefault(); void update(x.id, "Resolved", resolution); }}>
+                  <input className={inputCls + " flex-1 min-w-[220px]"} value={resolution} onChange={(e) => setResolution(e.target.value)} placeholder="What was done?" maxLength={500} required autoFocus />
+                  <button className={btnPrimary} disabled={busy}>Save</button><button type="button" className={btnGhost} onClick={() => setResolving(null)}>Cancel</button>
+                </form>
+              )}
+            </Card>
+          ))}
+        </div>
+      )}
+      {reporting && <Modal title="Report an exception" onClose={() => setReporting(false)}><ExceptionForm busy={busy} onCancel={() => setReporting(false)} onSave={(body) => run(() => api("/api/exceptions", { body }), "Exception reported")} /></Modal>}
+      {selected && <ShipmentDrawer id={selected} onClose={() => setSelected(null)} onChanged={reload} />}
     </div>
   );
 }

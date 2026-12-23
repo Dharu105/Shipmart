@@ -1,61 +1,57 @@
+import { and, asc, desc, eq, ilike, or, sql } from "drizzle-orm";
 import { db } from "@/db";
-import { shipments } from "@/db/schema";
-import { NextResponse } from "next/server";
+import { shipment } from "@/db/schema";
+import { SERVICES, STATUSES } from "@/lib/data";
+import { shipmentInput } from "@/lib/validation";
+import { readBody, route } from "@/lib/server/api";
+import { bookingEmails, companyHubs, createShipments, notify, selectShipments } from "@/lib/server/shipments";
+import { requireMember } from "@/lib/server/viewer";
 
-export async function GET() {
-  try {
-    const rows = await db.select().from(shipments).limit(200);
-    return NextResponse.json(rows);
-  } catch (err) {
-    console.error("GET /api/shipments error:", err);
-    return NextResponse.json(
-      { error: "Database connection unavailable. Unable to load shipments." },
-      { status: 500 }
-    );
-  }
-}
+export const GET = route(async (req) => {
+  const viewer = await requireMember(req.headers);
+  const p = req.nextUrl.searchParams;
+  const page = Math.max(1, Number(p.get("page")) || 1);
+  const pageSize = Math.min(500, Math.max(1, Number(p.get("pageSize")) || 10));
+  const q = p.get("q")?.trim().slice(0, 80);
+  const status = STATUSES.find((s) => s === p.get("status"));
+  const service = SERVICES.find((s) => s === p.get("service"));
+  const like = q ? `%${q.replace(/[\\%_]/g, "\\$&")}%` : null;
 
-export async function POST(req: Request) {
-  try {
-    const b = await req.json();
-    const trackingId = typeof b.trackingId === "string" ? b.trackingId.trim() : "";
-    const shipper = typeof b.shipper === "string" ? b.shipper.trim() : "";
-    const receiver = typeof b.receiver === "string" ? b.receiver.trim() : "";
-    const origin = typeof b.origin === "string" ? b.origin.trim() : "";
-    const destination = typeof b.destination === "string" ? b.destination.trim() : "";
+  const where = and(
+    eq(shipment.companyId, viewer.companyId),
+    status ? eq(shipment.status, status) : undefined,
+    p.get("open") === "1" ? sql`${shipment.status} not in ('Delivered','Returned','Cancelled')` : undefined,
+    service ? eq(shipment.service, service) : undefined,
+    like ? or(
+      ilike(shipment.trackingId, like), ilike(shipment.senderName, like), ilike(shipment.receiverName, like),
+      ilike(shipment.senderCity, like), ilike(shipment.receiverCity, like), ilike(shipment.receiverPhone, like),
+      ilike(shipment.courierTrackingNumber, like),
+    ) : undefined,
+  );
+  const order = {
+    newest: desc(shipment.createdAt), oldest: asc(shipment.createdAt),
+    "cost-desc": desc(shipment.totalPaise), "cost-asc": asc(shipment.totalPaise),
+  }[p.get("sort") ?? "newest"] ?? desc(shipment.createdAt);
 
-    if (!trackingId || !shipper || !receiver || !origin || !destination) {
-      return NextResponse.json(
-        { error: "Missing required fields: trackingId, shipper, receiver, origin, and destination are required." },
-        { status: 400 }
-      );
-    }
+  const [items, [{ total }], counts] = await Promise.all([
+    selectShipments().where(where).orderBy(order, desc(shipment.id)).limit(pageSize).offset((page - 1) * pageSize),
+    db.select({ total: sql<number>`count(*)::int` }).from(shipment).where(where),
+    db.select({ status: shipment.status, n: sql<number>`count(*)::int` }).from(shipment)
+      .where(eq(shipment.companyId, viewer.companyId)).groupBy(shipment.status),
+  ]);
+  return { items, total, page, pageSize, counts: Object.fromEntries(counts.map((c) => [c.status, c.n])) };
+});
 
-    const [row] = await db.insert(shipments).values({
-      trackingId,
-      shipper,
-      receiver,
-      origin,
-      destination,
-      status: b.status || "Pending",
-      service: b.service || "Standard",
-      weightKg: Number(b.weightKg) || 1,
-      cost: Math.round(Number(b.cost) || 0),
-      senderName: b.senderName, senderPhone: b.senderPhone, senderEmail: b.senderEmail,
-      senderAddress: b.senderAddress, senderCity: b.senderCity, senderPin: b.senderPin,
-      receiverName: b.receiverName, receiverPhone: b.receiverPhone, receiverEmail: b.receiverEmail,
-      receiverAddress: b.receiverAddress, receiverCity: b.receiverCity, receiverPin: b.receiverPin,
-      description: b.description, actualWeight: b.actualWeight,
-      lengthCm: b.lengthCm, widthCm: b.widthCm, heightCm: b.heightCm, numPackages: b.numPackages || 1,
-      volumetricWeight: b.volumetricWeight, chargeableWeight: b.chargeableWeight,
-      pickupDate: b.pickupDate, pickupWindow: b.pickupWindow,
-    }).returning();
-    return NextResponse.json(row, { status: 201 });
-  } catch (err) {
-    console.error("POST /api/shipments error:", err);
-    return NextResponse.json(
-      { error: "Failed to save shipment to the database. Please verify database connectivity." },
-      { status: 500 }
-    );
-  }
-}
+export const POST = route(async (req) => {
+  const viewer = await requireMember(req.headers);
+  const input = await readBody(req, shipmentInput);
+  const hubs = await companyHubs(viewer.companyId);
+  const row = await db.transaction(async (tx) => {
+    const [created] = await createShipments(tx, viewer, [input], hubs);
+    await notify(tx, viewer.companyId, "info", `Booked: ${created.trackingId}`,
+      `${created.senderCity} → ${created.receiverCity} · ${created.service}`, created.trackingId);
+    return created;
+  });
+  const emails = await bookingEmails(viewer, row, req.nextUrl.origin);
+  return { shipment: row, ...emails };
+});
