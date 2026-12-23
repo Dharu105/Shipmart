@@ -37,6 +37,10 @@ site must be publicly reachable (not behind Vercel Deployment Protection).
 **Google sign-in.** Create an OAuth client in Google Cloud Console and add
 `https://<your-domain>/api/auth/callback/google` as an authorised redirect URI.
 
+**Supabase connection string.** On Vercel, press **Connect** in Supabase and copy the
+**Transaction pooler** string (port 6543). The direct `db.<project>.supabase.co` address is
+IPv6-only unless you pay for the IPv4 add-on, and Vercel can't reach it.
+
 **Supabase certificate errors.** If the app can't connect because of a self-signed certificate,
 add `?uselibpqcompat=true&sslmode=require` to `DATABASE_URL`. The connection stays encrypted but
 the server certificate isn't checked.
