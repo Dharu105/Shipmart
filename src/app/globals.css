@@ -34,7 +34,8 @@
 @keyframes slideIn { from { opacity: 0; transform: translateY(8px); } to { opacity: 1; transform: translateY(0); } }
 @keyframes moveTruck { 0% { offset-distance: 0%; } 100% { offset-distance: 100%; } }
 
-.anim-in { animation: slideIn .35s ease both; }
+/* "backwards", not "both": a transform left behind would trap position:fixed children. */
+.anim-in { animation: slideIn .35s ease backwards; }
 .pulse-dot { animation: pulseDot 1.8s infinite; }
 
 input, select, textarea { outline: none; }
